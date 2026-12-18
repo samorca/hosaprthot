@@ -1,0 +1,176 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: goldcrownintl-api
+  namespace: goldcrownintl
+  labels:
+    app.kubernetes.io/name: goldcrownintl-api
+    app.kubernetes.io/part-of: goldcrownintl
+    app.kubernetes.io/component: api
+spec:
+  replicas: 2
+
+  revisionHistoryLimit: 5
+
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 0
+      maxSurge: 1
+
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: goldcrownintl-api
+
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: goldcrownintl-api
+        app.kubernetes.io/part-of: goldcrownintl
+        app.kubernetes.io/component: api
+
+    spec:
+      terminationGracePeriodSeconds: 30
+
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+
+      containers:
+        - name: api
+
+          # Replace with the real registry/repository before deployment.
+          image: goldcrownintl/api:latest
+
+          imagePullPolicy: IfNotPresent
+
+          ports:
+            - name: http
+              containerPort: 8080
+              protocol: TCP
+
+          # -------------------------------------------------------------------
+          # Non-secret configuration
+          # -------------------------------------------------------------------
+
+          envFrom:
+            - configMapRef:
+                name: goldcrownintl-config
+
+          # -------------------------------------------------------------------
+          # Secrets
+          # -------------------------------------------------------------------
+          #
+          # Explicit secretKeyRef entries are intentional. The API should not
+          # automatically receive every secret in goldcrownintl-secrets.
+
+          env:
+            - name: DB_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: goldcrownintl-secrets
+                  key: DB_PASSWORD
+
+            - name: REDIS_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: goldcrownintl-secrets
+                  key: REDIS_PASSWORD
+
+            - name: AUTH_ACCESS_TOKEN_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: goldcrownintl-secrets
+                  key: AUTH_ACCESS_TOKEN_SECRET
+
+            - name: AUTH_REFRESH_TOKEN_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: goldcrownintl-secrets
+                  key: AUTH_REFRESH_TOKEN_SECRET
+
+          # -------------------------------------------------------------------
+          # Startup / readiness / liveness
+          # -------------------------------------------------------------------
+
+          startupProbe:
+            httpGet:
+              path: /readyz
+              port: http
+              scheme: HTTP
+
+            periodSeconds: 2
+            timeoutSeconds: 2
+            failureThreshold: 30
+
+          readinessProbe:
+            httpGet:
+              path: /readyz
+              port: http
+              scheme: HTTP
+
+            periodSeconds: 5
+            timeoutSeconds: 2
+            failureThreshold: 3
+            successThreshold: 1
+
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+              scheme: HTTP
+
+            periodSeconds: 10
+            timeoutSeconds: 2
+            failureThreshold: 3
+
+          # -------------------------------------------------------------------
+          # Resources
+          # -------------------------------------------------------------------
+          #
+          # These are initial operational defaults, not measured production
+          # sizing. Tune them using observed Gold Crown Intl workload data.
+
+          resources:
+            requests:
+              cpu: "100m"
+              memory: "128Mi"
+
+            limits:
+              cpu: "1000m"
+              memory: "512Mi"
+
+          # -------------------------------------------------------------------
+          # Container security
+          # -------------------------------------------------------------------
+
+          securityContext:
+            allowPrivilegeEscalation: false
+
+            readOnlyRootFilesystem: true
+
+            runAsNonRoot: true
+
+            runAsUser: 10001
+            runAsGroup: 10001
+
+            capabilities:
+              drop:
+                - ALL
+
+          # -------------------------------------------------------------------
+          # Writable temporary filesystem
+          # -------------------------------------------------------------------
+          #
+          # The application itself should not require persistent local storage.
+          # /tmp remains writable for Go/runtime libraries that require temporary
+          # files while the image root filesystem remains read-only.
+
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+
+      volumes:
+        - name: tmp
+          emptyDir: {}

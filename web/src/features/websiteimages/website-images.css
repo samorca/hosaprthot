@@ -1,0 +1,10 @@
+.website-images__form { display: grid; gap: 1rem; max-width: 42rem; margin-bottom: 2rem; }
+.website-images__form label { display: grid; gap: .4rem; font-weight: 600; }
+.website-images__form input, .website-images__form select { width: 100%; padding: .65rem; border: 1px solid #cbd5d0; border-radius: .35rem; background: #fff; color: #172a26; }
+.website-images__form p { color: #52635a; font-size: .85rem; line-height: 1.5; }
+.website-images__form button { justify-self: start; }
+.website-images__grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(12rem, 1fr)); gap: 1rem; }
+.website-images__item { padding: .75rem; border: 1px solid #dfe6df; border-radius: .4rem; }
+.website-images__item img { display: block; width: 100%; height: 9rem; object-fit: cover; }
+.website-images__item p { overflow-wrap: anywhere; }
+.website-images__pagination { display: flex; align-items: center; gap: 1rem; margin-top: 1.5rem; }

@@ -1,0 +1,6 @@
+BEGIN;
+
+DROP TABLE IF EXISTS brand_properties;
+DROP TABLE IF EXISTS brands;
+
+COMMIT;

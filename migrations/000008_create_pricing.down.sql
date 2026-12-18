@@ -1,0 +1,6 @@
+BEGIN;
+
+DROP TABLE IF EXISTS room_type_rates;
+DROP TABLE IF EXISTS rate_plans;
+
+COMMIT;

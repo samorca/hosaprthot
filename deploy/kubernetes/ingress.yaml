@@ -1,0 +1,50 @@
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: goldcrownintl-api
+  namespace: goldcrownintl
+  labels:
+    app.kubernetes.io/name: goldcrownintl-api
+    app.kubernetes.io/part-of: goldcrownintl
+    app.kubernetes.io/component: api
+
+  annotations:
+    # Controller-specific annotations should be added only after the actual
+    # production ingress controller is selected.
+    #
+    # Examples of controller-specific concerns we may configure later:
+    #
+    #   - HTTPS redirect
+    #   - request body limits
+    #   - upstream timeouts
+    #   - rate limiting
+    #
+    # Do not assume nginx-specific annotations unless nginx is actually the
+    # deployed ingress controller.
+
+spec:
+  # Replace this value if the cluster uses another IngressClass.
+  ingressClassName: nginx
+
+  tls:
+    - hosts:
+        - api.goldcrownintl.example.com
+
+      # This Secret must contain the TLS certificate and private key for the
+      # actual Gold Crown Intl API hostname.
+      secretName: goldcrownintl-api-tls
+
+  rules:
+    - host: api.goldcrownintl.example.com
+
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+
+            backend:
+              service:
+                name: goldcrownintl-api
+
+                port:
+                  name: http

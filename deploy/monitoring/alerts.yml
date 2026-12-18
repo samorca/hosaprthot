@@ -1,0 +1,25 @@
+groups:
+  - name: goldcrownintl-api
+    rules:
+      - alert: GoldCrownApiMetricsUnavailable
+        expr: up{job="goldcrownintl-api"} == 0
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: API metrics target cannot be scraped
+          description: Check API health and the metrics network.
+      - alert: GoldCrownApiHighErrorRate
+        expr: |
+          (
+            sum(rate(gcirh_http_requests_total{status_class="5xx"}[5m]))
+            /
+            clamp_min(sum(rate(gcirh_http_requests_total[5m])), 0.001)
+          ) > 0.05
+          and sum(rate(gcirh_http_requests_total[5m])) > 0.1
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: API 5xx response rate is elevated
+          description: More than five percent of requests returned 5xx.

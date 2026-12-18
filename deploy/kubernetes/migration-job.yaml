@@ -1,0 +1,129 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: goldcrownintl-migrate
+  namespace: goldcrownintl
+  labels:
+    app.kubernetes.io/name: goldcrownintl-migrate
+    app.kubernetes.io/part-of: goldcrownintl
+    app.kubernetes.io/component: migration
+
+spec:
+  backoffLimit: 3
+
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: goldcrownintl-migrate
+        app.kubernetes.io/part-of: goldcrownintl
+        app.kubernetes.io/component: migration
+
+    spec:
+      restartPolicy: OnFailure
+
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+
+      containers:
+        - name: migrate
+
+          # This image must contain:
+          #
+          #   /app/migrate
+          #   /app/migrations/*.sql
+          #
+          # We will create its Docker build target when we implement the
+          # container images.
+          image: goldcrownintl/migrate:latest
+
+          imagePullPolicy: IfNotPresent
+
+          # -----------------------------------------------------------------
+          # Database connection
+          # -----------------------------------------------------------------
+
+          env:
+            - name: DB_HOST
+              valueFrom:
+                configMapKeyRef:
+                  name: goldcrownintl-config
+                  key: DB_HOST
+
+            - name: DB_PORT
+              valueFrom:
+                configMapKeyRef:
+                  name: goldcrownintl-config
+                  key: DB_PORT
+
+            - name: DB_USER
+              valueFrom:
+                configMapKeyRef:
+                  name: goldcrownintl-config
+                  key: DB_USER
+
+            - name: DB_NAME
+              valueFrom:
+                configMapKeyRef:
+                  name: goldcrownintl-config
+                  key: DB_NAME
+
+            - name: DB_SSLMODE
+              valueFrom:
+                configMapKeyRef:
+                  name: goldcrownintl-config
+                  key: DB_SSLMODE
+
+            - name: DB_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: goldcrownintl-secrets
+                  key: DB_PASSWORD
+
+          # DATABASE_URL is composed inside the shell so the password is not
+          # stored in a ConfigMap.
+          #
+          # Override the image's normal migration entrypoint so the URL exists
+          # before /app/migrate starts.
+          command:
+            - /bin/sh
+            - -ec
+
+          args:
+            - |
+              export DATABASE_URL="postgres://${DB_USER}:${DB_PASSWORD}@${DB_HOST}:${DB_PORT}/${DB_NAME}?sslmode=${DB_SSLMODE}"
+
+              exec /app/migrate \
+                -path /app/migrations \
+                -database "${DATABASE_URL}" \
+                -lock-timeout 30 \
+                up
+
+          resources:
+            requests:
+              cpu: "25m"
+              memory: "32Mi"
+
+            limits:
+              cpu: "250m"
+              memory: "128Mi"
+
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            runAsNonRoot: true
+            runAsUser: 10001
+            runAsGroup: 10001
+
+            capabilities:
+              drop:
+                - ALL
+
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+
+      volumes:
+        - name: tmp
+          emptyDir: {}

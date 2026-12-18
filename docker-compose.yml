@@ -1,0 +1,445 @@
+name: goldcrownintl
+
+services:
+
+  # ===========================================================================
+  # PostgreSQL
+  # ===========================================================================
+
+  postgres:
+    image: postgres:18
+    container_name: goldcrownintl-postgres
+
+    restart: unless-stopped
+
+    environment:
+      POSTGRES_USER: ${DB_USER:-gcirh}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-gcirh_development}
+      POSTGRES_DB: ${DB_NAME:-gcirh}
+
+    ports:
+      - "${DB_PORT:-5432}:5432"
+
+    volumes:
+      - postgres-data:/var/lib/postgresql
+
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - >-
+          pg_isready
+          -U "$${POSTGRES_USER}"
+          -d "$${POSTGRES_DB}"
+
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+
+    networks:
+      - goldcrownintl
+
+
+  # ===========================================================================
+  # Redis
+  # ===========================================================================
+
+  redis:
+    image: redis:7-alpine
+    container_name: goldcrownintl-redis
+
+    restart: unless-stopped
+
+    command:
+      - redis-server
+      - --appendonly
+      - "yes"
+      - --requirepass
+      - ${REDIS_PASSWORD:-gcirh_redis_development}
+
+    ports:
+      - "${REDIS_PORT:-6379}:6379"
+
+    volumes:
+      - redis-data:/data
+
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - >-
+          redis-cli
+          -a "$${REDIS_PASSWORD:-gcirh_redis_development}"
+          ping
+          | grep PONG
+
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 5s
+
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD:-gcirh_redis_development}
+
+    networks:
+      - goldcrownintl
+
+
+  # ===========================================================================
+  # Database Migration
+  # ===========================================================================
+
+  migrate:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      target: migrate
+
+    image: goldcrownintl/migrate:local
+
+    container_name: goldcrownintl-migrate
+
+    restart: "no"
+
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+    environment:
+      DB_HOST: postgres
+      DB_PORT: "5432"
+      DB_USER: ${DB_USER:-gcirh}
+      DB_PASSWORD: ${DB_PASSWORD:-gcirh_development}
+      DB_NAME: ${DB_NAME:-gcirh}
+      DB_SSLMODE: ${DB_SSLMODE:-disable}
+
+    entrypoint:
+      - /bin/sh
+      - -ec
+
+    command:
+      - |
+        export DATABASE_URL="postgres://$${DB_USER}:$${DB_PASSWORD}@$${DB_HOST}:$${DB_PORT}/$${DB_NAME}?sslmode=$${DB_SSLMODE}"
+
+        exec /app/migrate \
+          -path /app/migrations \
+          -database "$${DATABASE_URL}" \
+          -lock-timeout 30 \
+          up
+
+    networks:
+      - goldcrownintl
+
+
+  # ===========================================================================
+  # Gold Crown Intl API
+  # ===========================================================================
+
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      target: api
+
+    image: goldcrownintl/api:local
+
+    container_name: goldcrownintl-api
+
+    restart: unless-stopped
+
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+      redis:
+        condition: service_healthy
+
+      migrate:
+        condition: service_completed_successfully
+
+    environment:
+      # -----------------------------------------------------------------------
+      # Application
+      # -----------------------------------------------------------------------
+
+      APP_NAME: Gold Crown Intl
+      APP_ENV: ${APP_ENV:-development}
+      APP_VERSION: ${APP_VERSION:-dev}
+      APP_TIMEZONE: ${APP_TIMEZONE:-Africa/Johannesburg}
+
+      # -----------------------------------------------------------------------
+      # HTTP
+      # -----------------------------------------------------------------------
+
+      HTTP_HOST: 0.0.0.0
+      HTTP_PORT: "8080"
+
+      HTTP_READ_TIMEOUT: ${HTTP_READ_TIMEOUT:-15s}
+      HTTP_READ_HEADER_TIMEOUT: ${HTTP_READ_HEADER_TIMEOUT:-5s}
+      HTTP_WRITE_TIMEOUT: ${HTTP_WRITE_TIMEOUT:-30s}
+      HTTP_IDLE_TIMEOUT: ${HTTP_IDLE_TIMEOUT:-60s}
+      HTTP_SHUTDOWN_TIMEOUT: ${HTTP_SHUTDOWN_TIMEOUT:-15s}
+      METRICS_LISTEN_ADDRESS: ${METRICS_LISTEN_ADDRESS:-}
+
+      # -----------------------------------------------------------------------
+      # PostgreSQL
+      # -----------------------------------------------------------------------
+
+      DB_HOST: postgres
+      DB_PORT: "5432"
+      DB_USER: ${DB_USER:-gcirh}
+      DB_PASSWORD: ${DB_PASSWORD:-gcirh_development}
+      DB_NAME: ${DB_NAME:-gcirh}
+      DB_SSLMODE: ${DB_SSLMODE:-disable}
+
+      DB_MAX_OPEN_CONNS: ${DB_MAX_OPEN_CONNS:-25}
+      DB_MAX_IDLE_CONNS: ${DB_MAX_IDLE_CONNS:-10}
+      DB_CONN_MAX_LIFETIME: ${DB_CONN_MAX_LIFETIME:-30m}
+      DB_CONN_MAX_IDLE_TIME: ${DB_CONN_MAX_IDLE_TIME:-5m}
+
+      # -----------------------------------------------------------------------
+      # Redis
+      # -----------------------------------------------------------------------
+
+      REDIS_HOST: redis
+      REDIS_PORT: "6379"
+      REDIS_PASSWORD: ${REDIS_PASSWORD:-gcirh_redis_development}
+      REDIS_DB: ${REDIS_DB:-0}
+
+      REDIS_DIAL_TIMEOUT: ${REDIS_DIAL_TIMEOUT:-5s}
+      REDIS_READ_TIMEOUT: ${REDIS_READ_TIMEOUT:-3s}
+      REDIS_WRITE_TIMEOUT: ${REDIS_WRITE_TIMEOUT:-3s}
+
+      # -----------------------------------------------------------------------
+      # Authentication
+      # -----------------------------------------------------------------------
+
+      AUTH_ACCESS_TOKEN_SECRET: ${AUTH_ACCESS_TOKEN_SECRET:-development-access-token-secret-change-me}
+      AUTH_REFRESH_TOKEN_SECRET: ${AUTH_REFRESH_TOKEN_SECRET:-development-refresh-token-secret-change-me}
+
+      AUTH_ACCESS_TOKEN_TTL: ${AUTH_ACCESS_TOKEN_TTL:-15m}
+      AUTH_REFRESH_TOKEN_TTL: ${AUTH_REFRESH_TOKEN_TTL:-168h}
+      AUTH_ISSUER: ${AUTH_ISSUER:-goldcrownintl}
+
+      # -----------------------------------------------------------------------
+      # CORS
+      # -----------------------------------------------------------------------
+
+      CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:-http://localhost:3000,http://localhost:5173,http://127.0.0.1:5173}
+
+      CORS_ALLOWED_METHODS: ${CORS_ALLOWED_METHODS:-GET,POST,PUT,PATCH,DELETE,OPTIONS}
+
+      CORS_ALLOWED_HEADERS: ${CORS_ALLOWED_HEADERS:-Accept,Authorization,Content-Type,X-Request-ID}
+
+      CORS_ALLOW_CREDENTIALS: ${CORS_ALLOW_CREDENTIALS:-true}
+
+      PAYSTACK_SECRET_KEY: ${PAYSTACK_SECRET_KEY:-}
+      PAYSTACK_CALLBACK_URL: ${PAYSTACK_CALLBACK_URL:-}
+      BREVO_API_KEY: ${BREVO_API_KEY:-}
+      BREVO_SENDER_EMAIL: ${BREVO_SENDER_EMAIL:-}
+      BREVO_SENDER_NAME: ${BREVO_SENDER_NAME:-Gold Crown Intl}
+      RESERVATION_HOLD_DURATION: ${RESERVATION_HOLD_DURATION:-30m}
+      GUEST_IDENTITY_ACTIVE_KEY_ID: ${GUEST_IDENTITY_ACTIVE_KEY_ID:-}
+      GUEST_IDENTITY_ENCRYPTION_KEYS: "${GUEST_IDENTITY_ENCRYPTION_KEYS:-}"
+      GUEST_IDENTITY_RETENTION_PERIOD: ${GUEST_IDENTITY_RETENTION_PERIOD:-61320h}
+
+      # -----------------------------------------------------------------------
+      # Logging
+      # -----------------------------------------------------------------------
+
+      LOG_LEVEL: ${LOG_LEVEL:-debug}
+      LOG_FORMAT: ${LOG_FORMAT:-text}
+
+    ports:
+      - "${HTTP_PORT:-8080}:8080"
+
+    healthcheck:
+      test:
+        - CMD
+        - /app/goldcrownintl-api
+        - -healthcheck
+
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+
+    networks:
+      - goldcrownintl
+
+
+  # ===========================================================================
+  # Background Worker
+  # ===========================================================================
+
+  worker:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      target: worker
+
+    image: goldcrownintl/worker:local
+
+    container_name: goldcrownintl-worker
+
+    restart: unless-stopped
+
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+      redis:
+        condition: service_healthy
+
+      migrate:
+        condition: service_completed_successfully
+
+    environment:
+      # -----------------------------------------------------------------------
+      # Application
+      # -----------------------------------------------------------------------
+
+      APP_NAME: Gold Crown Intl
+      APP_ENV: ${APP_ENV:-development}
+      APP_VERSION: ${APP_VERSION:-dev}
+      APP_TIMEZONE: ${APP_TIMEZONE:-Africa/Johannesburg}
+
+      # HTTP settings remain required by the shared Config validation even
+      # though the worker itself does not expose HTTP.
+      HTTP_HOST: 0.0.0.0
+      HTTP_PORT: "8080"
+      HTTP_READ_TIMEOUT: ${HTTP_READ_TIMEOUT:-15s}
+      HTTP_READ_HEADER_TIMEOUT: ${HTTP_READ_HEADER_TIMEOUT:-5s}
+      HTTP_WRITE_TIMEOUT: ${HTTP_WRITE_TIMEOUT:-30s}
+      HTTP_IDLE_TIMEOUT: ${HTTP_IDLE_TIMEOUT:-60s}
+      HTTP_SHUTDOWN_TIMEOUT: ${HTTP_SHUTDOWN_TIMEOUT:-15s}
+
+      # -----------------------------------------------------------------------
+      # PostgreSQL
+      # -----------------------------------------------------------------------
+
+      DB_HOST: postgres
+      DB_PORT: "5432"
+      DB_USER: ${DB_USER:-gcirh}
+      DB_PASSWORD: ${DB_PASSWORD:-gcirh_development}
+      DB_NAME: ${DB_NAME:-gcirh}
+      DB_SSLMODE: ${DB_SSLMODE:-disable}
+
+      DB_MAX_OPEN_CONNS: ${DB_MAX_OPEN_CONNS:-25}
+      DB_MAX_IDLE_CONNS: ${DB_MAX_IDLE_CONNS:-10}
+      DB_CONN_MAX_LIFETIME: ${DB_CONN_MAX_LIFETIME:-30m}
+      DB_CONN_MAX_IDLE_TIME: ${DB_CONN_MAX_IDLE_TIME:-5m}
+
+      # -----------------------------------------------------------------------
+      # Redis
+      # -----------------------------------------------------------------------
+
+      REDIS_HOST: redis
+      REDIS_PORT: "6379"
+      REDIS_PASSWORD: ${REDIS_PASSWORD:-gcirh_redis_development}
+      REDIS_DB: ${REDIS_DB:-0}
+
+      REDIS_DIAL_TIMEOUT: ${REDIS_DIAL_TIMEOUT:-5s}
+      REDIS_READ_TIMEOUT: ${REDIS_READ_TIMEOUT:-3s}
+      REDIS_WRITE_TIMEOUT: ${REDIS_WRITE_TIMEOUT:-3s}
+
+      # -----------------------------------------------------------------------
+      # Authentication configuration required by shared Config validation
+      # -----------------------------------------------------------------------
+
+      AUTH_ACCESS_TOKEN_SECRET: ${AUTH_ACCESS_TOKEN_SECRET:-development-access-token-secret-change-me}
+      AUTH_REFRESH_TOKEN_SECRET: ${AUTH_REFRESH_TOKEN_SECRET:-development-refresh-token-secret-change-me}
+      AUTH_ACCESS_TOKEN_TTL: ${AUTH_ACCESS_TOKEN_TTL:-15m}
+      AUTH_REFRESH_TOKEN_TTL: ${AUTH_REFRESH_TOKEN_TTL:-168h}
+      AUTH_ISSUER: ${AUTH_ISSUER:-goldcrownintl}
+
+      # -----------------------------------------------------------------------
+      # CORS configuration required by shared Config validation
+      # -----------------------------------------------------------------------
+
+      CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:-http://localhost:3000,http://localhost:5173,http://127.0.0.1:5173}
+
+      CORS_ALLOWED_METHODS: ${CORS_ALLOWED_METHODS:-GET,POST,PUT,PATCH,DELETE,OPTIONS}
+
+      CORS_ALLOWED_HEADERS: ${CORS_ALLOWED_HEADERS:-Accept,Authorization,Content-Type,X-Request-ID}
+
+      CORS_ALLOW_CREDENTIALS: ${CORS_ALLOW_CREDENTIALS:-true}
+
+      PAYSTACK_SECRET_KEY: ${PAYSTACK_SECRET_KEY:-}
+      PAYSTACK_CALLBACK_URL: ${PAYSTACK_CALLBACK_URL:-}
+      BREVO_API_KEY: ${BREVO_API_KEY:-}
+      BREVO_SENDER_EMAIL: ${BREVO_SENDER_EMAIL:-}
+      BREVO_SENDER_NAME: ${BREVO_SENDER_NAME:-Gold Crown Intl}
+      RESERVATION_HOLD_DURATION: ${RESERVATION_HOLD_DURATION:-30m}
+      GUEST_IDENTITY_ACTIVE_KEY_ID: ${GUEST_IDENTITY_ACTIVE_KEY_ID:-}
+      GUEST_IDENTITY_ENCRYPTION_KEYS: "${GUEST_IDENTITY_ENCRYPTION_KEYS:-}"
+      GUEST_IDENTITY_RETENTION_PERIOD: ${GUEST_IDENTITY_RETENTION_PERIOD:-61320h}
+
+      # -----------------------------------------------------------------------
+      # Worker
+      # -----------------------------------------------------------------------
+
+      WORKER_POLL_INTERVAL: ${WORKER_POLL_INTERVAL:-5s}
+      WORKER_BATCH_SIZE: ${WORKER_BATCH_SIZE:-50}
+      WORKER_SHUTDOWN_TIMEOUT: ${WORKER_SHUTDOWN_TIMEOUT:-15s}
+
+      # -----------------------------------------------------------------------
+      # Logging
+      # -----------------------------------------------------------------------
+
+      LOG_LEVEL: ${LOG_LEVEL:-debug}
+      LOG_FORMAT: ${LOG_FORMAT:-text}
+
+    networks:
+      - goldcrownintl
+
+
+  # ===========================================================================
+  # Web frontend
+  # ===========================================================================
+
+  web:
+    build:
+      context: .
+      dockerfile: web/Dockerfile
+
+    image: goldcrownintl/web:local
+
+    container_name: goldcrownintl-web
+
+    restart: unless-stopped
+
+    depends_on:
+      api:
+        condition: service_healthy
+
+    environment:
+      VITE_DEV_API_TARGET: http://api:8080
+      VITE_PUBLIC_ORGANIZATION_SLUG: ${VITE_PUBLIC_ORGANIZATION_SLUG:-}
+
+    ports:
+      - "${WEB_PORT:-5173}:5173"
+
+    networks:
+      - goldcrownintl
+
+
+# =============================================================================
+# Volumes
+# =============================================================================
+
+volumes:
+  postgres-data:
+    name: goldcrownroyal-postgres-data
+
+  redis-data:
+    name: goldcrownroyal-redis-data
+
+
+# =============================================================================
+# Network
+# =============================================================================
+
+networks:
+  goldcrownintl:
+    name: goldcrownintl
+    driver: bridge

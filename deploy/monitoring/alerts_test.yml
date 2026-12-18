@@ -1,0 +1,46 @@
+rule_files:
+  - alerts.yml
+
+evaluation_interval: 1m
+
+tests:
+  - interval: 1m
+    input_series:
+      - series: 'up{job="goldcrownintl-api",instance="api:9090"}'
+        values: '0x20'
+      - series: 'gcirh_http_requests_total{status_class="2xx"}'
+        values: '0+108x20'
+      - series: 'gcirh_http_requests_total{status_class="5xx"}'
+        values: '0+12x20'
+    alert_rule_test:
+      - eval_time: 4m
+        alertname: GoldCrownApiMetricsUnavailable
+        exp_alerts: []
+      - eval_time: 20m
+        alertname: GoldCrownApiMetricsUnavailable
+        exp_alerts:
+          - exp_labels:
+              instance: api:9090
+              job: goldcrownintl-api
+              severity: warning
+            exp_annotations:
+              summary: API metrics target cannot be scraped
+              description: Check API health and the metrics network.
+      - eval_time: 20m
+        alertname: GoldCrownApiHighErrorRate
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+            exp_annotations:
+              summary: API 5xx response rate is elevated
+              description: More than five percent of requests returned 5xx.
+  - interval: 1m
+    input_series:
+      - series: 'up{job="goldcrownintl-api",instance="api:9090"}'
+        values: '1x20'
+      - series: 'gcirh_http_requests_total{status_class="5xx"}'
+        values: '0+1x20'
+    alert_rule_test:
+      - eval_time: 20m
+        alertname: GoldCrownApiHighErrorRate
+        exp_alerts: []

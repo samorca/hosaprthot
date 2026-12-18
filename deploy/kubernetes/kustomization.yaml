@@ -1,0 +1,32 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+namespace: goldcrownintl
+
+resources:
+  - namespace.yaml
+  - configmap.yaml
+
+  # Application workloads
+  - api-deployment.yaml
+  - api-service.yaml
+  - worker-deployment.yaml
+
+  # Database migration
+  - migration-job.yaml
+
+  # External API routing
+  - ingress.yaml
+
+  # Intentionally excluded:
+  #
+  # secret.example.yaml
+  #   This is documentation/template material only. Real secrets must be
+  #   supplied separately.
+  #
+  # bootstrap-admin-job.yaml
+  #   This is a one-time administrative operation and should not execute as
+  #   part of every normal deployment.
+
+commonLabels:
+  app.kubernetes.io/part-of: goldcrownintl

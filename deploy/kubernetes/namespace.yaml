@@ -1,0 +1,7 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: goldcrownintl
+  labels:
+    app.kubernetes.io/name: goldcrownintl
+    app.kubernetes.io/part-of: goldcrownintl
